@@ -10,11 +10,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
-// Android/iOS는 앱이 포그라운드(화면에 떠있는 상태)일 땐 FCM notification
-// payload가 와도 시스템이 알림 배너를 자동으로 안 띄워줘요 — 백그라운드/
-// 종료 상태에서만 자동으로 뜹니다. 포그라운드에서도 보이게 하려면 직접
-// flutter_local_notifications로 띄워줘야 해서 채널을 하나 만들어둡니다
-// (2026-08-31 세션, "포그라운드일 때는 못 보여주냐"는 질문으로 추가).
+// 앱이 포그라운드일 때는 FCM 알림이 시스템 배너로 자동 표시되지 않으므로,
+// flutter_local_notifications로 직접 띄우기 위한 채널.
 const _disclosureChannel = AndroidNotificationChannel(
   'dart_disclosure_channel',
   '공시 알림',
@@ -30,7 +27,7 @@ const initialWebViewUrl = String.fromEnvironment(
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // DART 공시 → 관심종목 보유 유저 푸시 알림용(2026-08-31 세션).
+  // 공시 푸시 알림(FCM)
   await Firebase.initializeApp();
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -75,11 +72,8 @@ class _StockAdvisorWebViewState extends State<StockAdvisorWebView>
     with WidgetsBindingObserver {
   late final WebViewController _controller;
   final _localNotifications = FlutterLocalNotificationsPlugin();
-  // Android App Links(2026-09-14 세션) — stock-advisor2.vercel.app 링크를
-  // 누르면 브라우저 대신 이 앱이 뜨게 하는 설정의 Flutter 쪽 짝. 안드로이드
-  // 매니페스트의 intent-filter가 "이 앱이 이 URL을 처리한다"는 건 정하지만,
-  // 실제로 그 URL이 뭐였는지(예: /reset-password?token=...) 읽어서 웹뷰에
-  // 반영하는 건 앱 코드 몫이라 app_links 패키지가 필요합니다.
+  // Android App Links로 열린 URL(예: /reset-password?token=...)을 읽어 WebView에
+  // 로드한다. 매니페스트의 intent-filter와 짝을 이룬다.
   final _appLinks = AppLinks();
   StreamSubscription<Uri>? _linkSubscription;
   var _loadingProgress = 0;
@@ -219,20 +213,9 @@ class _StockAdvisorWebViewState extends State<StockAdvisorWebView>
     super.dispose();
   }
 
-  // 2026-09-13 세션: "5분 세션 만료 테스트 — 앱 백그라운드 갔다가 복귀해도
-  // 로그인 상태가 안 풀린다"는 제보로 추가. 웹 쪽(use-session.ts)은 브라우저
-  // 탭이 실제로 백그라운드/포그라운드 될 때 오는 visibilitychange/focus
-  // 이벤트로 세션을 다시 확인하는데, 이 앱은 그 웹페이지를 통째로 WebView
-  // 안에 넣어놓은 거라 안드로이드 Activity가 pause/resume 되는 것과 WebView
-  // 내부 페이지의 document.visibilityState가 자동으로 같이 안 바뀌어요 —
-  // Flutter가 그 생명주기를 내장 WebView 콘텐츠에 대신 전달해주지 않기
-  // 때문. 그래서 앱을 백그라운드 보냈다 돌아와도 웹페이지 입장에선 "아무
-  // 일도 없었던 것"처럼 보여서 refetchOnWindowFocus가 전혀 안 불렸던 거예요.
-  //
-  // 대신 앱이 다시 포그라운드로 돌아올 때(resumed) 직접 JS를 실행해서
-  // 세션을 재확인시킵니다 — session-guard.tsx가 window.__refetchSession을
-  // 등록해두면(로그인 화면 등 SessionGuard가 없는 곳에서는 undefined라
-  // 안전하게 없음).
+  // Activity의 pause/resume은 WebView 페이지의 visibilitychange/focus로 전달되지
+  // 않아, 웹의 refetchOnWindowFocus만으로는 앱 복귀 시 세션을 다시 확인하지 못한다.
+  // 그래서 resumed 때 window.__refetchSession()(session-guard.tsx가 등록)을 직접 호출한다.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 화면을 떠나는 순간(최근 앱 목록으로 가거나 홈으로 나감)에 쿠키를 디스크에
@@ -248,13 +231,9 @@ class _StockAdvisorWebViewState extends State<StockAdvisorWebView>
     );
   }
 
-  // DART 공시 → 관심종목 보유 유저 푸시 알림용(2026-08-31 세션). 서버가
-  // FCM 토큰을 유저 계정에 묶어둬야 하는데, 이 토큰-계정 연결은 웹뷰 안
-  // 로그인 세션(쿠키) 기준으로 이루어져요 — 네이티브 쪽에서 쿠키를 따로
-  // 관리하는 대신, 웹뷰 안에서 JS로 fetch를 실행해서 이미 실려있는 쿠키를
-  // 그대로 씁니다. 로그인 전(예: 로그인 화면)에 실행돼도 서버가 401만
-  // 주고 끝나서 무해해요 — 로그인 성공 후 페이지가 다시 로드되면 그때
-  // onPageFinished가 한 번 더 불려서 재시도됩니다.
+  // 공시 푸시 알림. FCM 토큰은 WebView 안에서 JS fetch로 등록해, 이미 로그인된
+  // 쿠키로 유저 계정과 연결한다. 로그인 전에는 401로 끝나고, 로그인 후 페이지가
+  // 다시 로드되면 onPageFinished에서 다시 시도한다.
   Future<void> _setUpPushNotifications() async {
     await _setUpLocalNotifications();
 
@@ -337,11 +316,8 @@ class _StockAdvisorWebViewState extends State<StockAdvisorWebView>
     _openStockFromNotification(ticker);
   }
 
-  // 2026-10-17 세션: 알림에서 연 종목 화면에 ?from=push를 붙입니다. 웹
-  // (src/app/stock/[ticker]/page.tsx)이 이 표시가 있을 때만 로그아웃 상태를
-  // 확인해서 "로그아웃됐어요" 안내와 함께 로그인 화면으로 보내요 — 일반
-  // 구경(손님)까지 막지 않으려고, 알림으로 들어왔다는 걸 웹이 알 수 있게
-  // 하는 용도입니다. 포그라운드/백그라운드 두 탭 경로가 같이 씁니다.
+  // 알림에서 연 종목 화면에는 ?from=push를 붙인다. 웹은 이 표시가 있을 때만
+  // 로그아웃 상태를 확인해 로그인 화면으로 보낸다(일반 방문은 막지 않도록).
   void _openStockFromNotification(String ticker) {
     final base = Uri.parse(initialWebViewUrl);
     _controller.loadRequest(

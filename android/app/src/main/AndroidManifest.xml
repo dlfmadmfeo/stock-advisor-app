@@ -35,15 +35,9 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Android App Links (2026-09-14 세션): stock-advisor2.vercel.app
-                 링크를 누르면 브라우저 대신 이 앱이 뜨게 함. autoVerify가
-                 있어야 안드로이드가 앱 설치 시 stock-advisor2.vercel.app/
-                 .well-known/assetlinks.json(같은 세션에 추가함)을 확인해서
-                 "이 앱이 이 도메인 주인이 맞다"고 검증함 — 그 검증이 있어야
-                 브라우저 없이 바로 앱으로 열림(검증 안 되면 "선택" 대화상자만
-                 뜨거나 그냥 브라우저로 감). lib/main.dart가 app_links
-                 패키지로 이 인텐트의 URL을 읽어서 그 경로를 WebView에
-                 로드합니다. -->
+            <!-- Android App Links: stock-advisor2.vercel.app 링크를 이 앱으로 연다.
+                 autoVerify로 설치 시 /.well-known/assetlinks.json을 확인해 도메인
+                 소유를 검증한다. URL은 lib/main.dart가 app_links로 읽어 WebView에 로드한다. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
